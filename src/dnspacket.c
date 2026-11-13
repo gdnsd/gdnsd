@@ -391,13 +391,13 @@ static rcode_rv_t handle_edns_option(dnsp_ctx_t* ctx, unsigned opt_code, unsigne
 
     rcode_rv_t rv = DECODE_OK;
     if (opt_code == EDNS_CLIENTSUB_OPTCODE) {
-        if (gcfg->edns_client_subnet) {
+        if (gcfg->edns_client_subnet && !ctx->txn.edns.respond_client_subnet) {
             stats_own_inc(&ctx->stats->edns_clientsub);
             rv = handle_edns_client_subnet(&ctx->txn.edns, opt_len, opt_data);
         }
     } else if (opt_code == EDNS_NSID_OPTCODE) {
         if (!opt_len) {
-            if (gcfg->nsid.len) {
+            if (gcfg->nsid.len && !ctx->txn.edns.respond_nsid) {
                 gdnsd_assert(gcfg->nsid.data);
                 ctx->txn.edns.out_bytes += (4U + gcfg->nsid.len);
                 ctx->txn.edns.respond_nsid = true;
@@ -1761,7 +1761,7 @@ static unsigned do_final_auth_response(dnsp_ctx_t* ctx, const uint8_t* qname, co
     }
 
     if (ctx->txn.qtype == DNS_TYPE_TXT || !ctx->txn.ancount)
-        chal_matched = chal_respond(ctx->txn.qname_comp, ctx->txn.qtype, qname, packet, &ctx->txn.ancount, &offset, ctx->txn.this_max_response);
+        chal_matched = chal_respond(ctx->txn.qname_comp, ctx->txn.qtype, qname, packet, &ctx->txn.ancount, &offset, ctx->txn.this_max_response - ctx->txn.edns.out_bytes);
 
     if (unlikely(ctx->txn.qtype == DNS_TYPE_ANY)) {
         // construct_normal_response is not called for ANY, and

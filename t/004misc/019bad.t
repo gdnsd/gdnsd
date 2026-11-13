@@ -11,7 +11,7 @@
 
 use _GDT ();
 use Scalar::Util ();
-use Test::More tests => 34;
+use Test::More tests => 35;
 
 my $recvbuf = '';
 
@@ -601,4 +601,31 @@ eval {_GDT->check_stats(
 ok(!$@) or diag $@;
 
 # T34
+# PROXYv1 header that is valid, but longer than the 107 byte limit.
+my $long_proxy = "PROXY TCP4 127.0.0.1 127.0.0.1 1234 4321" . (' ' x 80) . "\r\n"
+    . make_tcp_query("\x07example\x03com\x00");
+my $long_proxy_sock = IO::Socket::INET->new(
+    PeerAddr => '127.0.0.1:' . $_GDT::EXTRA_PORT,
+    Proto => 'tcp',
+    Timeout => 10,
+);
+send($long_proxy_sock, $long_proxy, 0);
+eval {_GDT->check_stats(
+    udp_reqs => 28,
+    tcp_reqs => 18,
+    noerror => 8,
+    formerr => 17,
+    refused => 18,
+    edns => 10,
+    notimp => 2,
+    badvers => 1,
+    edns_cookie_init => 1,
+    tcp_proxy => 3,
+    tcp_proxy_fail => 1,
+    tcp_conns => 4,
+)};
+ok(!$@) or diag $@;
+close($long_proxy_sock);
+
+# T35
 _GDT->test_kill_daemon($pid);

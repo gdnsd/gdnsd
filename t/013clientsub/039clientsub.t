@@ -4,7 +4,7 @@ use _GDT ();
 use Socket qw/AF_INET/;
 use Socket6 qw/AF_INET6 inet_pton/;
 use IO::Socket::INET6 qw//;
-use Test::More tests => 31;
+use Test::More tests => 32;
 
 my $pid = _GDT->test_spawn_daemon();
 
@@ -285,6 +285,24 @@ _GDT->test_dns(
     header => { rcode => 'FORMERR', aa => 0 },
     addtl => $optrr_basic,
     stats => [qw/udp_reqs edns edns_clientsub formerr/],
+);
+
+# Two clientsub options in one OPT RR: only the first is used, and the second
+# is ignored.
+my $data_first = pack('nnnCCa3', 8, 7, 1, 24, 0, inet_pton(AF_INET, "192.0.2.0"));
+my $data_second = pack('nnnCCa3', 8, 7, 1, 24, 0, inet_pton(AF_INET, "198.51.100.0"));
+my $qpacket_dup = pack('nCCnnnn', 4321, 0, 0, 1, 0, 0, 1)
+    . "\x0Creflect-edns\x07example\x03com\x00" . pack('nn', 1, 1)
+    . pack('CnnNn', 0, 41, 1024, 0, length($data_first) + length($data_second))
+    . $data_first . $data_second;
+_GDT->test_dns(
+    v4_only => 1,
+    qid => 4321,
+    qname => 'reflect-edns.example.com', qtype => 'A',
+    qpacket_raw => $qpacket_dup,
+    answer => 'reflect-edns.example.com 60 A 192.0.2.0',
+    addtl => _GDT::optrr_clientsub(addr_v4 => '192.0.2.0', src_mask => 24, scope_mask => 24),
+    stats => [qw/udp_reqs edns edns_clientsub noerror/],
 );
 
 _GDT->test_kill_daemon($pid);

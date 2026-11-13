@@ -48,8 +48,8 @@ static size_t parse_proxy_v1(char* v1, const size_t dlen, gdnsd_anysin_t* sa)
     gdnsd_assert(!memcmp(v1, "PROXY ", 6));
 
     char* end = memchr(v1, '\r', dlen - 1U);
-    if (unlikely(!end || end[1] != '\n' || (end - v1) < 16)) {
-        log_debug("Proxy v1 parse from %s failed: no CRLF found or line too short", logf_anysin(sa));
+    if (unlikely(!end || end[1] != '\n' || (end - v1) < 16) || (end - v1) > 105) {
+        log_debug("Proxy v1 parse from %s failed: no CRLF found or line too short or too long", logf_anysin(sa));
         return 0;
     }
     *end = '\0'; // terminate whole string
