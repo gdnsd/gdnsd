@@ -179,13 +179,11 @@ int gdnsd_anysin_getaddrinfo(const char* addr_txt, const char* port_txt, gdnsd_a
     return addr_err;
 }
 
-static const char invalid_addr[] = "!!invalid!!";
-
 int gdnsd_anysin_fromstr(const char* addr_port_text, const unsigned def_port, gdnsd_anysin_t* result)
 {
-    char* apcopy = xstrdup(addr_port_text);
+    char* copy = xstrdup(addr_port_text);
+    char* addr = copy;
 
-    const char* addr = apcopy;
     char* port = NULL;
     if (addr[0] == '[') {
         char* end_brace = strchr(addr, ']');
@@ -210,7 +208,7 @@ int gdnsd_anysin_fromstr(const char* addr_port_text, const unsigned def_port, gd
                 //  string we would otherwise provide as "::1", don't ask
                 //  me why.  So make it *really* invalid to trigger an
                 //  an error later in getaddrinfo()
-                addr = invalid_addr;
+                addr[0] = 'Z';
             } else {
                 // Else assume IPv4:port
                 *port++ = '\0'; // terminate address part
@@ -232,7 +230,7 @@ int gdnsd_anysin_fromstr(const char* addr_port_text, const unsigned def_port, gd
         }
     }
 
-    free(apcopy);
+    free(copy);
     return addr_err;
 }
 
