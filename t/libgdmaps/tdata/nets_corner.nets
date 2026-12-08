@@ -12,7 +12,8 @@
 ::10.221.0.0/112 => dc02
 0::10.221.0.0/112 => dc03
 
-# 3x indirect conflict
+# 3 nested levels.  This is not a conflict: the most-specific networks
+# (dc02) apply, although they are adjacent and cover all of the supernets.
 10.222.0.0/16 => dc01
 ::10.222.0.0/114 => dc02
 ::10.222.64.0/114 => dc02
@@ -24,3 +25,17 @@
 # Merge at end of sorted list
 FFFF:FFFF::1/128 => dc02
 FFFF:FFFF::/128 => dc02
+
+# Adjacent networks that cover a supernet of a different dclist
+172.16.0.0/12 => dc01
+172.16.0.0/13 => dc02
+172.24.0.0/13 => dc02
+
+# The same with 3 nested levels
+192.168.0.0/16 => dc01
+192.168.0.0/17 => dc03
+192.168.128.0/17 => dc03
+192.168.0.0/18 => dc02
+192.168.64.0/18 => dc02
+192.168.128.0/18 => dc02
+192.168.192.0/18 => dc02

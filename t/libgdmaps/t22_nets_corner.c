@@ -37,11 +37,15 @@ gdmaps_t* gdmaps = NULL;
 int main(int argc V_UNUSED, char* argv[] V_UNUSED)
 {
     gdmaps_test_init(getenv("TEST_CFDIR"));
-    plan_tests(LOOKUP_CHECK_NTESTS * 4);
+    plan_tests(LOOKUP_CHECK_NTESTS * 8);
     gdmaps = gdmaps_test_load(cfg);
     gdmaps_test_lookup_check(gdmaps, "my_prod_map", "::1", "\3", 101);
     gdmaps_test_lookup_check(gdmaps, "my_prod_map", "10.0.0.0", "\1", 9);
     gdmaps_test_lookup_check(gdmaps, "my_prod_map", "10.128.0.1", "\2", 10);
     gdmaps_test_lookup_check(gdmaps, "my_prod_map", "FFFF:FFFF::1", "\2", 127);
+    gdmaps_test_lookup_check(gdmaps, "my_prod_map", "172.16.1.1", "\2", 12);
+    gdmaps_test_lookup_check(gdmaps, "my_prod_map", "172.25.1.1", "\2", 12);
+    gdmaps_test_lookup_check(gdmaps, "my_prod_map", "192.168.1.1", "\2", 16);
+    gdmaps_test_lookup_check(gdmaps, "my_prod_map", "192.168.200.1", "\2", 16);
     exit(exit_status());
 }

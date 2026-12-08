@@ -138,23 +138,29 @@ static void clear_mask_bits(const char* map_name, uint8_t* ipv6, const unsigned 
         log_warn("plugin_geoip: map '%s': input network %s/%u had illegal bits beyond mask, which were cleared", map_name, logf_ipv6(ipv6), mask);
 }
 
-// Sort an array of net_t.  Sort prefers
-//   lowest network number, smallest mask.
+F_NONNULL F_PURE
+static int net_cmp(const net_t* a, const net_t* b)
+{
+    gdnsd_assert(a->mask < 129);
+    gdnsd_assert(b->mask < 129);
+    const int mcrv = memcmp(a->ipv6, b->ipv6, 16);
+    if (mcrv)
+        return mcrv;
+    return (a->mask > b->mask) - (a->mask < b->mask);
+}
+
+// Sorts an array of net_t in the order of net_cmp().  Entries of equal
+// net+mask sort by dclist, lowest first.  Thus the entry that stays after the
+// removal of duplicates does not depend on the qsort() implementation.
 F_NONNULL F_PURE
 static int net_sorter(const void* a_void, const void* b_void)
 {
     const net_t* a = a_void;
     const net_t* b = b_void;
-    // nets.c:nets_parse() constrains input masks to 128, but the process of
-    // deleting networks via merging can also set the magic value 0xFF.
-    gdnsd_assert(a->mask <= 0xFF);
-    gdnsd_assert(b->mask <= 0xFF);
-    const int mcrv = memcmp(a->ipv6, b->ipv6, 16);
-    if (mcrv)
-        return mcrv;
-    const int am = (int)a->mask;
-    const int bm = (int)b->mask;
-    return (am > bm) - (am < bm);
+    const int net_cmp_rv = net_cmp(a, b);
+    if (net_cmp_rv)
+        return net_cmp_rv;
+    return (a->dclist > b->dclist) - (a->dclist < b->dclist);
 }
 
 F_NONNULL F_PURE
@@ -171,15 +177,30 @@ static bool masked_net_eq(const uint8_t* v6a, const uint8_t* v6b, const unsigned
 }
 
 F_NONNULL F_PURE
-static bool mergeable_nets(const net_t* na, const net_t* nb)
+static bool net_eq(const net_t* na, const net_t* nb)
+{
+    return na->mask == nb->mask && !memcmp(na->ipv6, nb->ipv6, 16);
+}
+
+// True if nb has the same dclist as na and is a subnet of na, which means it
+// has no effect if it's right after na.
+F_NONNULL F_PURE
+static bool is_redundant_subnet(const net_t* na, const net_t* nb)
 {
     bool rv = false;
-    if (na->dclist == nb->dclist) {
-        if (na->mask == nb->mask)
-            rv = masked_net_eq(na->ipv6, nb->ipv6, na->mask - 1);
-        else if (na->mask < nb->mask)
-            rv = masked_net_eq(na->ipv6, nb->ipv6, na->mask);
-    }
+    if (na->dclist == nb->dclist && na->mask < nb->mask)
+        rv = masked_net_eq(na->ipv6, nb->ipv6, na->mask);
+    return rv;
+}
+
+// True if na and nb are different networks of equal mask and equal dclist that
+// are the two halves of one supernet.
+F_NONNULL F_PURE
+static bool is_adjacent_pair(const net_t* na, const net_t* nb)
+{
+    bool rv = false;
+    if (na->dclist == nb->dclist && na->mask == nb->mask && na->mask && !net_eq(na, nb))
+        rv = masked_net_eq(na->ipv6, nb->ipv6, na->mask - 1);
     return rv;
 }
 
@@ -202,19 +223,21 @@ void nlist_append(nlist_t* nl, const uint8_t* ipv6, const unsigned mask, const u
     //   the subnet mask of the older one.
     // Because this is happening back-to-front after each append, there's
     //   no need to create (or later deal with) holes in the array.
+    // This merge is correct only because pre-normalized input is a sorted
+    //   list of networks that do not overlap (the leaves of a GeoIP2 tree).
+    //   Such a list cannot contain the supernet of an adjacent pair.
     if (nl->normalized) {
         assert_clear_mask_bits(this_net->ipv6, mask);
         unsigned idx = nl->count;
         while (--idx > 0) {
             const net_t* nb = &nl->nets[idx];
             net_t* na = &nl->nets[idx - 1];
-            if (mergeable_nets(na, nb)) {
-                if (na->mask == nb->mask)
-                    na->mask--;
-                nl->count--;
-            } else {
+            gdnsd_assert(net_cmp(na, nb) < 0);
+            if (is_adjacent_pair(na, nb))
+                na->mask--;
+            else if (!is_redundant_subnet(na, nb))
                 break;
-            }
+            nl->count--;
         }
     } else {
         // for raw input, just correct any netmask errors as we insert,
@@ -223,72 +246,66 @@ void nlist_append(nlist_t* nl, const uint8_t* ipv6, const unsigned mask, const u
     }
 }
 
-F_NONNULL F_PURE
-static bool net_eq(const net_t* na, const net_t* nb)
-{
-    return na->mask == nb->mask && !memcmp(na->ipv6, nb->ipv6, 16);
-}
-
-// do a single pass of forward-normalization
-//   on a sorted nlist, then sort the result.
+// Remove the entries of a sorted nlist that have the same net+mask as the
+// entry before them.  The first entry of each such group stays, which is the
+// one with the lowest dclist.
+// This must occur before nlist_remove_redundant_subnets(), when needed.
 F_NONNULL
-static bool nlist_normalize_1pass(nlist_t* nl)
+static void nlist_remove_dup_nets(nlist_t* nl)
 {
     gdnsd_assert(nl->count);
 
-    bool rv = false;
-
-    const unsigned oldcount = nl->count;
-    unsigned newcount = nl->count;
-    unsigned i = 0;
-    while (i < oldcount) {
-        net_t* na = &nl->nets[i];
-        unsigned j = i + 1;
-        while (j < oldcount) {
-            net_t* nb = &nl->nets[j];
-            if (net_eq(na, nb)) { // net+mask match, dclist may or may not match
-                if (na->dclist != nb->dclist)
-                    log_warn("plugin_geoip: map '%s' nets: Exact duplicate networks with conflicting dclists at %s/%u", nl->map_name, logf_ipv6(na->ipv6), na->mask);
-            } else if (mergeable_nets(na, nb)) { // dclists match, nets adjacent (masks equal) or subnet-of
-                if (na->mask == nb->mask)
-                    na->mask--;
-            } else {
-                break;
+    unsigned kept_idx = 0;
+    bool group_warned = false;
+    for (unsigned i = 1; i < nl->count; i++) {
+        const net_t* kept_net = &nl->nets[kept_idx];
+        const net_t* this_net = &nl->nets[i];
+        if (net_eq(kept_net, this_net)) {
+            if (kept_net->dclist != this_net->dclist && !group_warned) {
+                log_warn("plugin_geoip: map '%s' nets: Exact duplicate nets with conflicting dclists at %s/%u", nl->map_name, logf_ipv6(kept_net->ipv6), kept_net->mask);
+                group_warned = true;
             }
-            nb->mask = 0xFF; // illegally-huge, to sort deletes later
-            memset(nb->ipv6, 0xFF, 16); // all-1's, also for sort...
-            newcount--;
-            j++;
+        } else {
+            nl->nets[++kept_idx] = *this_net;
+            group_warned = false;
         }
-        i = j;
     }
+    nl->count = kept_idx + 1;
+}
 
-    if (newcount != oldcount) { // merges happened above
-        // the "deleted" entries have all-1's IPs and >legal masks, so they
-        //   sort to the end...
-        qsort(nl->nets, oldcount, sizeof(*nl->nets), net_sorter);
+// Remove the entries of a sorted nlist that are a subnet of the entry that
+// stays before them and have the same dclist.  These entries have no effect on
+// the lookup results. The list must have no entries of equal net+mask. This
+// does not merge adjacent networks into their supernet.
+F_NONNULL
+static void nlist_remove_redundant_subnets(nlist_t* nl)
+{
+    gdnsd_assert(nl->count);
 
-        // reset the count to ignore the deleted entries at the end
-        nl->count = newcount;
-
-        // signal need for another pass
-        rv = true;
+    unsigned kept_idx = 0;
+    for (unsigned i = 1; i < nl->count; i++) {
+        const net_t* kept_net = &nl->nets[kept_idx];
+        const net_t* this_net = &nl->nets[i];
+        gdnsd_assert(net_cmp(kept_net, this_net) < 0);
+        if (!is_redundant_subnet(kept_net, this_net))
+            nl->nets[++kept_idx] = *this_net;
     }
-
-    return rv;
+    nl->count = kept_idx + 1;
 }
 
 F_NONNULL
 static void nlist_normalize(nlist_t* nl, const bool post_merge)
 {
     if (nl->count) {
-        // initial sort, unless already sorted by the merge process
-        if (!post_merge)
+	// The merge process gives a sorted list with no entries of equal
+	// net+mask.  Other input can have any order and can have such entries.
+	// Everything else here maintains that ordering.
+        if (!post_merge) {
             qsort(nl->nets, nl->count, sizeof(*nl->nets), net_sorter);
+            nlist_remove_dup_nets(nl);
+        }
 
-        // iterate merge+sort passes until no further merges are found
-        while (nlist_normalize_1pass(nl))
-            ; // empty
+        nlist_remove_redundant_subnets(nl);
 
         // optimize storage space
         if (nl->count != nl->alloc) {
@@ -350,7 +367,7 @@ static nlist_t* nlist_merge(const nlist_t* nl_a, const nlist_t* nl_b)
     const net_t* end_b = &nl_b->nets[nl_b->count];
 
     while (n_a < end_a && n_b < end_b) {
-        if (net_sorter(n_a, n_b) < 0) {
+        if (net_cmp(n_a, n_b) < 0) {
             // n_a < n_b
             //   therefore n_a is a supernet of the next n_b,
             //   or an unrelated predecessor, copy it...
