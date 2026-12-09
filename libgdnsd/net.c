@@ -259,14 +259,12 @@ int gdnsd_anysin2str(const gdnsd_anysin_t* sa, char* buf)
     char servbuf[6];
     hostbuf[0] = servbuf[0] = 0; // JIC getnameinfo leaves them un-init
 
-    if (sa) {
-        name_err = getnameinfo(&sa->sa, sa->len, hostbuf, INET6_ADDRSTRLEN + 32, servbuf, 6, NI_NUMERICHOST | NI_NUMERICSERV);
-        if (!name_err) {
-            if (sa->sa.sa_family == AF_INET6)
-                snprintf(buf, GDNSD_ANYSIN_MAXSTR, "[%s]:%s", hostbuf, servbuf);
-            else
-                snprintf(buf, GDNSD_ANYSIN_MAXSTR, "%s:%s", hostbuf, servbuf);
-        }
+    name_err = getnameinfo(&sa->sa, sa->len, hostbuf, INET6_ADDRSTRLEN + 32, servbuf, 6, NI_NUMERICHOST | NI_NUMERICSERV);
+    if (!name_err) {
+        if (sa->sa.sa_family == AF_INET6)
+            snprintf(buf, GDNSD_ANYSIN_MAXSTR, "[%s]:%s", hostbuf, servbuf);
+        else
+            snprintf(buf, GDNSD_ANYSIN_MAXSTR, "%s:%s", hostbuf, servbuf);
     } else {
         memcpy(buf, generic_nullstr, sizeof(generic_nullstr));
     }
@@ -276,7 +274,10 @@ int gdnsd_anysin2str(const gdnsd_anysin_t* sa, char* buf)
 
 const char* gdnsd_logf_anysin(const gdnsd_anysin_t* sa)
 {
-    char tmpbuf[GDNSD_ANYSIN_MAXSTR];
+    if (!sa)
+        return generic_nullstr;
+
+    char tmpbuf[GDNSD_ANYSIN_MAXSTR] = { 0 };
     int name_err = gdnsd_anysin2str(sa, tmpbuf);
     if (name_err)
         return gai_strerror(name_err); // This might be confusing...
@@ -293,9 +294,8 @@ int gdnsd_anysin2str_noport(const gdnsd_anysin_t* sa, char* buf)
     int name_err = 0;
     buf[0] = 0;
 
-    if (sa)
-        name_err = getnameinfo(&sa->sa, sa->len, buf, GDNSD_ANYSIN_MAXSTR, NULL, 0, NI_NUMERICHOST);
-    else
+    name_err = getnameinfo(&sa->sa, sa->len, buf, GDNSD_ANYSIN_MAXSTR, NULL, 0, NI_NUMERICHOST);
+    if (name_err)
         memcpy(buf, generic_nullstr, sizeof(generic_nullstr));
 
     return name_err;
@@ -303,7 +303,10 @@ int gdnsd_anysin2str_noport(const gdnsd_anysin_t* sa, char* buf)
 
 const char* gdnsd_logf_anysin_noport(const gdnsd_anysin_t* sa)
 {
-    char tmpbuf[GDNSD_ANYSIN_MAXSTR];
+    if (!sa)
+        return generic_nullstr;
+
+    char tmpbuf[GDNSD_ANYSIN_MAXSTR] = { 0 };
     int name_err = gdnsd_anysin2str_noport(sa, tmpbuf);
     if (name_err)
         return gai_strerror(name_err); // This might be confusing...

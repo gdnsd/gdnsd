@@ -108,17 +108,15 @@ F_NONNULL F_PURE
 int gdnsd_anysin_cmp(const gdnsd_anysin_t* a, const gdnsd_anysin_t* b);
 
 // convert "sa" to numeric ASCII of the form "ipv4:port" or "[ipv6]:port"
-// NULL input results in the string "(null)"
 // note that buf *must* be pre-allocated to at least GDNSD_ANYSIN_MAXSTR bytes!
 // return value is from getaddrinfo() (0 for success, otherwise pass to gai_strerror())
-F_NONNULLX(2) F_COLD
+F_NONNULL F_COLD
 int gdnsd_anysin2str(const gdnsd_anysin_t* sa, char* buf);
 
 // convert just the address portion to ASCII in "buf"
-// NULL input results in the string "(null)"
 // note that buf *must* be pre-allocated to at least GDNSD_ANYSIN_MAXSTR bytes!
 // return value is from getaddrinfo() (0 for success, otherwise pass to gai_strerror())
-F_NONNULLX(2) F_COLD
+F_NONNULL F_COLD
 int gdnsd_anysin2str_noport(const gdnsd_anysin_t* sa, char* buf);
 
 // Log-formatters for gdnsd_anysin_t + gdnsd_log_*(), which use the above...
