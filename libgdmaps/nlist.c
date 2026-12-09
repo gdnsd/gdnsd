@@ -297,9 +297,9 @@ F_NONNULL
 static void nlist_normalize(nlist_t* nl, const bool post_merge)
 {
     if (nl->count) {
-	// The merge process gives a sorted list with no entries of equal
-	// net+mask.  Other input can have any order and can have such entries.
-	// Everything else here maintains that ordering.
+        // The merge process gives a sorted list with no entries of equal
+        // net+mask.  Other input can have any order and can have such entries.
+        // Everything else here maintains that ordering.
         if (!post_merge) {
             qsort(nl->nets, nl->count, sizeof(*nl->nets), net_sorter);
             nlist_remove_dup_nets(nl);

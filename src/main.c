@@ -216,7 +216,7 @@ static void usage(const char* argv0)
 {
     const char* def_cfdir = gdnsd_get_default_config_dir();
     fprintf(stderr,
-            PACKAGE_NAME " version " PACKAGE_VERSION "\n"
+            "" PACKAGE_NAME " version " PACKAGE_VERSION "\n"
             "Usage: %s [-c %s] [-D] [-l] [-S] [-R | -i] <action>\n"
             "  -c - Configuration directory, default '%s'\n"
             "  -D - Enable verbose debug output\n"

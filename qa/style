@@ -1,2 +1,2 @@
 #!/bin/sh
-git grep -z --full-name -l '.' '*.[ch]' '*.rl' '*.inc'|grep -zv '^t/libtap'|xargs -0 astyle -q -n --options=.astylerc
+git grep -z --full-name -l '.' '*.[ch]' '*.inc'|grep -zv '^t/libtap'|xargs -0 astyle -q -n --options=.astylerc
