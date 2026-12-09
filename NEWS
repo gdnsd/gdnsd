@@ -1,6 +1,53 @@
-3.9.x - Unreleased (yet)
-    * Bumped libsodium min requirement to 1.0.12 and removed the kdf_compat
-      code we used to support older versions.
+3.9.0 - 2026-12-09
+    * Meta: with the exception of the libsodium dependency version bump,
+      all of this is just bugfixes and/or QA improvements over v3.8.3.
+      However, given the large volume of these fixes, and the fact that
+      some of them are effectively behavior changes depending on how you
+      look at things, I decided to go ahead and bump the version to
+      3.9.0 instead of cutting another minor release for 3.8.x. Many of
+      these could be backported to earlier 3.x versions if needed.
+    * Query packet parsing bugfixes: in developer debug builds, if the
+      query contained duplicate NSID or ECS options, the server would
+      hit an assert and crash out.  Non-debug builds seem unaffected
+      (tested on live instances on the Internet, too).
+    * ACME response bugfix: If several ephemeral ACME challenge
+      responses are added, and the relevant zonefile *also* contained an
+      extremely long static TXT record at the challenge name (>11KB),
+      the server could do an unsafe memory write.  Unlikely in the real
+      world unless the attacker controls both your zonefiles and can
+      submit ephemeral challenges.
+    * tcp_proxy listener bugfix: an overlong PROXYv1 header could assert
+      and crash out in a developer debug build (seems unlikely in a
+      production build, and in any case, it's documented that tcp proxy
+      listeners shouldn't be directly listening for public traffic, and
+      tcp_proxy also explicitly disallows listening on port 53).
+    * zonefile loader bugfix: now correctly errors on numeric fields
+      that are out of range (e.g. MX prio fields > 65535, TTL values >
+      2^32-1, etc).  These were previously, in some cases, accepted
+      silently even though they wrapped or truncated.
+    * zonefile loader bugfix: Explicitly reject oversized records from
+      RFC3597.  These probably were potential crashers in some builds.
+    * zonefile loader bugfix: now explicitly and safetly rejects zero
+      byte files, complaining that they lack a terminal newline
+      character. Previously, it merely asserted on these, which could
+      potentially crash.
+    * plugin_geoip bugfix: in some corner cases when normalizing a
+      combination of GeoIP and raw 'nets' data with conflicts between
+      the two, the resulting mapping was wrong.  Example: if a supernet
+      in maxminddb maps to datacenter A, and a pair of subnets exactly
+      covering that entire supernet (2x adjacent entries, with masks 1
+      bit longer than the supernet) in the 'nets' data mapped to
+      datacenter B, the latter are effectively ignored, leaving the
+      whole thing mapped as A when it should be B.  There are probably
+      other related examples.  This is fixed now. I would expect this to
+      be uncommon in real-world data, but that highly depends on config.
+    * plugin_geoip bugfix: there was a potential crash if plugin_geoip
+      loaded a maxminddb and any of the utf8 strings we actually read
+      from it (continent, country, subdivision, city) are way too long.
+    * A couple minor bugfixes in the inter-daemon takeover code, which
+      would only really matter with a buggy or imposter peer daemon.
+    * Bumped libsodium min requirement to 1.0.12 and removed the
+      kdf_compat code we used to support older versions.
     * testsuite: fix breakage from upstream Net::DNS 1.49 and 1.53
 
 3.8.3 - 2024-09-19
